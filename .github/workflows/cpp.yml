@@ -36,9 +36,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $PACKAGES
         env:
           PACKAGES: ${{ inputs.packages }}
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
-        with:
-          tool: osv-scanner
       - run: make setup
       - run: make lint
       - run: make test
