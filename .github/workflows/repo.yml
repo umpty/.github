@@ -1,0 +1,60 @@
+name: repo
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  repo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: zizmor
+      - name: secrets
+        run: |
+          file=gitleaks_8.30.1_linux_x64.tar.gz
+          gh release download v8.30.1 --repo gitleaks/gitleaks --pattern "$file" --dir "$RUNNER_TEMP"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/$file" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: workflows
+        run: |
+          printf 'rules:\n  unpinned-uses:\n    config:\n      policies:\n        "umpty/*": ref-pin\n        "*": hash-pin\n  self-repository:\n    disable: true\n' > "$RUNNER_TEMP/zizmor.yml"
+          zizmor --offline --config "$RUNNER_TEMP/zizmor.yml" .github
+      - name: text
+        run: |
+          if git ls-files -z '*.md' | xargs -0 -r grep -nP '[\x{2014}\x{2600}-\x{27BF}\x{1F000}-\x{1FAFF}]'; then
+            echo "::error::em dash or emoji in markdown"
+            exit 1
+          fi
+        env:
+          LC_ALL: C.UTF-8
+      - name: layout
+        if: ${{ inputs.project }}
+        run: |
+          status=0
+          for file in README.md LICENSE CONTRIBUTING.md Makefile .editorconfig .gitignore .github/logo.svg .github/dependabot.yml; do
+            if [ ! -f "$file" ]; then
+              echo "::error::missing $file"
+              status=1
+            fi
+          done
+          if ! head -n 1 README.md | grep -q '^<img src="\.github/logo\.svg" width="72" height="72" alt="">$'; then
+            echo "::error::README.md must open with the project logo"
+            status=1
+          fi
+          exit "$status"

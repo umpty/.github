@@ -2,18 +2,41 @@ name: python
 
 on:
   workflow_call:
+    inputs:
+      os:
+        type: string
+        default: '["ubuntu-latest"]'
+      packages:
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: ${{ runner.os == 'Linux' && inputs.packages != '' }}
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $PACKAGES
+        env:
+          PACKAGES: ${{ inputs.packages }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: uv sync --locked
-      - run: uv run ruff check
-      - run: uv run ruff format --check
-      - run: uv run pytest -q
+        with:
+          enable-cache: false
+      - run: make lint
+      - run: make test
+      - run: make audit
+    env:
+      UV_LOCKED: "1"
