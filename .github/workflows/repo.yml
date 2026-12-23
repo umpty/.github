@@ -37,7 +37,11 @@ jobs:
       - name: workflows
         run: |
           printf 'rules:\n  unpinned-uses:\n    config:\n      policies:\n        "umpty/.github/*": ref-pin\n        "*": hash-pin\n  self-repository:\n    disable: true\n' > "$RUNNER_TEMP/zizmor.yml"
-          zizmor --config "$RUNNER_TEMP/zizmor.yml" .github
+          if gh api repos/umpty/.github --silent 2> /dev/null; then
+            zizmor --config "$RUNNER_TEMP/zizmor.yml" .github
+          else
+            zizmor --offline --config "$RUNNER_TEMP/zizmor.yml" .github
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
       - name: spelling
