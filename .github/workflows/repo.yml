@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
-          tool: zizmor
+          tool: zizmor,typos
       - name: secrets
         run: |
           file=gitleaks_8.30.1_linux_x64.tar.gz
@@ -35,6 +35,8 @@ jobs:
         run: |
           printf 'rules:\n  unpinned-uses:\n    config:\n      policies:\n        "umpty/*": ref-pin\n        "*": hash-pin\n  self-repository:\n    disable: true\n' > "$RUNNER_TEMP/zizmor.yml"
           zizmor --offline --config "$RUNNER_TEMP/zizmor.yml" .github
+      - name: spelling
+        run: typos
       - name: text
         run: |
           if git ls-files -z '*.md' | xargs -0 -r grep -nP '[\x{2014}\x{2600}-\x{27BF}\x{1F000}-\x{1FAFF}]'; then
@@ -57,4 +59,10 @@ jobs:
             echo "::error::README.md must open with the project logo"
             status=1
           fi
+          for target in check setup fmt lint test audit lock; do
+            if ! grep -q "^$target:" Makefile; then
+              echo "::error::Makefile has no $target target"
+              status=1
+            fi
+          done
           exit "$status"
