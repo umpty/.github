@@ -1,0 +1,43 @@
+name: swift
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        default: '["ubuntu-latest"]'
+      directory:
+        type: string
+        default: .
+      packages:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: ${{ runner.os == 'Linux' && inputs.packages != '' }}
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $PACKAGES
+        env:
+          PACKAGES: ${{ inputs.packages }}
+      - run: swift --version
+      - run: make setup
+      - run: make lint
+      - run: make test
+      - run: make audit
