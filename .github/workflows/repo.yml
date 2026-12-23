@@ -9,6 +9,11 @@ on:
       release:
         type: boolean
         default: false
+    outputs:
+      os:
+        value: ${{ jobs.repo.outputs.os }}
+      builders:
+        value: ${{ jobs.repo.outputs.builders }}
 
 permissions:
   contents: read
@@ -17,11 +22,25 @@ jobs:
   repo:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      os: ${{ steps.platforms.outputs.os }}
+      builders: ${{ steps.platforms.outputs.builders }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: platforms
+        run: |
+          os='["ubuntu-latest"]'
+          if [ -f .github/platforms ] && { [ "$PRIVATE" = false ] || [ "$RELEASE" = true ]; }; then
+            os=$(jq -Rnc '[inputs | select(length > 0)]' .github/platforms)
+          fi
+          echo "os=$os" >> "$GITHUB_OUTPUT"
+          echo "builders=$(jq -c 'if index(["ubuntu-latest"]) == null then . else . + ["ubuntu-24.04-arm"] end' <<< "$os")" >> "$GITHUB_OUTPUT"
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          RELEASE: ${{ inputs.release }}
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: zizmor,typos
@@ -48,12 +67,14 @@ jobs:
         run: typos
       - name: text
         run: |
-          if git ls-files -z '*.md' | xargs -0 -r grep -nP '[\x{2014}\x{2600}-\x{27BF}\x{1F000}-\x{1FAFF}]'; then
-            echo "::error::em dash or emoji in markdown"
-            exit 1
-          fi
-        env:
-          LC_ALL: C.UTF-8
+          git ls-files -z '*.md' | xargs -0 perl -CSD -ne '
+            if (/[\x{2014}\x{2600}-\x{27BF}\x{1F000}-\x{1FAFF}]/) {
+              print "::error file=$ARGV,line=$.::em dash or emoji\n";
+              $found = 1;
+            }
+            close ARGV if eof;
+            END { exit 1 if $found }
+          '
       - name: layout
         if: ${{ inputs.project }}
         run: |
@@ -87,7 +108,7 @@ jobs:
             echo "::error::a document in docs still has an empty table row"
             status=1
           fi
-          if echo "4b3ae4f2124a37db9b283f836ce100411d836078454085c810d0acda7e2dc1d8  .github/logo.svg" | sha256sum --check --status; then
+          if echo "4b3ae4f2124a37db9b283f836ce100411d836078454085c810d0acda7e2dc1d8  .github/logo.svg" | shasum -a 256 --check --status; then
             echo "::error::.github/logo.svg is still the organization mark"
             status=1
           fi
