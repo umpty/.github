@@ -96,7 +96,7 @@ jobs:
         if: ${{ inputs.project }}
         run: |
           status=0
-          for file in README.md LICENSE CONTRIBUTING.md Makefile .editorconfig .gitignore .github/logo.svg .github/dependabot.yml .github/managed .github/workflows/ci.yml .github/workflows/release.yml; do
+          for file in README.md LICENSE CONTRIBUTING.md Makefile .editorconfig .gitignore .github/logo.svg .github/dependabot.yml .github/managed .github/platforms .github/workflows/ci.yml .github/workflows/tag.yml .github/workflows/release.yml; do
             if [ ! -f "$file" ]; then
               echo "::error::missing $file"
               status=1
@@ -106,7 +106,7 @@ jobs:
             echo "::error::README.md must open with the project logo"
             status=1
           fi
-          for target in check setup fmt lint test audit lock; do
+          for target in check setup fmt lint test audit lock build sbom; do
             if ! grep -q "^$target:" Makefile; then
               echo "::error::Makefile has no $target target"
               status=1
