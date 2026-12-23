@@ -16,6 +16,8 @@ on:
         value: ${{ jobs.repo.outputs.builders }}
       packages:
         value: ${{ jobs.repo.outputs.packages }}
+      image:
+        value: ${{ jobs.repo.outputs.image }}
 
 permissions:
   contents: read
@@ -28,6 +30,7 @@ jobs:
       os: ${{ steps.platforms.outputs.os }}
       builders: ${{ steps.platforms.outputs.builders }}
       packages: ${{ steps.platforms.outputs.packages }}
+      image: ${{ hashFiles('Dockerfile') != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,6 +108,16 @@ jobs:
           if ! head -n 1 README.md | grep -q '^<img src="\.github/logo\.svg" width="72" height="72" alt="">$'; then
             echo "::error::README.md must open with the project logo"
             status=1
+          fi
+          if [ -f Dockerfile ]; then
+            if grep -E '^FROM ' Dockerfile | grep -vE '^FROM (--platform=\S+ )?(scratch|[a-z][a-z0-9-]*)( AS \S+)?$' | grep -vE '@sha256:[0-9a-f]{64}'; then
+              echo "::error::Dockerfile uses an image that is not pinned to a digest"
+              status=1
+            fi
+            if ! grep -qE '^USER ' Dockerfile || grep -E '^USER ' Dockerfile | tail -n 1 | grep -qE '^USER (root|0)(:|$)'; then
+              echo "::error::Dockerfile has to end as a user that is not root"
+              status=1
+            fi
           fi
           for target in check setup fmt lint test audit lock build sbom; do
             if ! grep -q "^$target:" Makefile; then
