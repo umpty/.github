@@ -14,6 +14,8 @@ on:
         value: ${{ jobs.repo.outputs.os }}
       builders:
         value: ${{ jobs.repo.outputs.builders }}
+      packages:
+        value: ${{ jobs.repo.outputs.packages }}
 
 permissions:
   contents: read
@@ -25,6 +27,7 @@ jobs:
     outputs:
       os: ${{ steps.platforms.outputs.os }}
       builders: ${{ steps.platforms.outputs.builders }}
+      packages: ${{ steps.platforms.outputs.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,7 +40,18 @@ jobs:
             os=$(jq -Rnc '[inputs | select(length > 0)]' .github/platforms)
           fi
           echo "os=$os" >> "$GITHUB_OUTPUT"
-          echo "builders=$(jq -c 'if index(["ubuntu-latest"]) == null then . else . + ["ubuntu-24.04-arm"] end' <<< "$os")" >> "$GITHUB_OUTPUT"
+          packages=
+          linux='["ubuntu-latest", "ubuntu-24.04-arm"]'
+          if [ -f .github/packages ]; then
+            packages=$(grep -v '^$' .github/packages | tr '\n' ' ')
+            if ! [[ $packages =~ ^[a-z0-9.+\ -]*$ ]]; then
+              echo "::error::.github/packages holds something that is not a package name"
+              exit 1
+            fi
+            linux='["ubuntu-22.04", "ubuntu-22.04-arm"]'
+          fi
+          echo "packages=${packages% }" >> "$GITHUB_OUTPUT"
+          echo "builders=$(jq -c --argjson linux "$linux" 'map(if . == "ubuntu-latest" then $linux[] else . end)' <<< "$os")" >> "$GITHUB_OUTPUT"
         env:
           PRIVATE: ${{ github.event.repository.private }}
           RELEASE: ${{ inputs.release }}
@@ -68,7 +82,7 @@ jobs:
       - name: text
         run: |
           git ls-files -z '*.md' | xargs -0 perl -CSD -ne '
-            if (/[\x{2014}\x{2600}-\x{27BF}\x{1F000}-\x{1FAFF}]/) {
+            if (/[\x{2014}\x{2600}-\x{27BF}\x{1F000}-\x{1FAFF}\x{2300}-\x{23FF}\x{2B00}-\x{2BFF}]/) {
               print "::error file=$ARGV,line=$.::em dash or emoji\n";
               $found = 1;
             }
@@ -79,7 +93,7 @@ jobs:
         if: ${{ inputs.project }}
         run: |
           status=0
-          for file in README.md LICENSE CONTRIBUTING.md Makefile .editorconfig .gitignore .github/logo.svg .github/dependabot.yml; do
+          for file in README.md LICENSE CONTRIBUTING.md Makefile .editorconfig .gitignore .github/logo.svg .github/dependabot.yml .github/managed .github/workflows/ci.yml .github/workflows/release.yml; do
             if [ ! -f "$file" ]; then
               echo "::error::missing $file"
               status=1
@@ -106,6 +120,25 @@ jobs:
           fi
           if grep -rnE '^\|( *\|)+ *$' docs; then
             echo "::error::a document in docs still has an empty table row"
+            status=1
+          fi
+          if grep -rnxFf - docs <<'TEXT'; then
+          What is hard, slow or impossible today, and for whom.
+          Who uses this, in what situation, and what they already know.
+          The best existing tools for this problem, each used before writing this.
+          The one or two things this project does clearly better than everything in the table. If there is nothing, the project is not ready to start.
+          What the first release does.
+          What takes input from outside and what each is defended against. An application or product keeps this in `docs/architecture.md`.
+          From the blueprint, each with its reason.
+          How we know the first release is good enough: concrete, checkable statements.
+          What the program talks to: users, files, services, devices.
+          The one model the program uses: which threads or tasks exist, what each owns, how they communicate.
+          What is stored, where, in which format, and how the format is versioned.
+          The paths that matter most, step by step.
+          Supported platforms and the reference machine that budgets are measured on.
+          For a project with a screen: the file that defines them.
+          TEXT
+            echo "::error::a document in docs still has the text of its skeleton"
             status=1
           fi
           if [ -f docs/brief.md ] && grep -nE '^\| (Size|Blueprint|Stack|Owner) \| *\|$' docs/brief.md; then

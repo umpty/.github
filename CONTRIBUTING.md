@@ -6,4 +6,4 @@ Every umpty project follows the [handbook](https://github.com/umpty/handbook). R
 make check
 ```
 
-runs everything CI runs. A change is ready when it passes.
+runs the lint, tests and audit of CI. A change is ready when it passes.
