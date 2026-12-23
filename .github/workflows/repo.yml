@@ -36,8 +36,11 @@ jobs:
       - id: platforms
         run: |
           os='["ubuntu-latest"]'
-          if [ -f .github/platforms ] && { [ "$PRIVATE" = false ] || [ "$RELEASE" = true ]; }; then
+          if [ -f .github/platforms ]; then
             os=$(jq -Rnc '[inputs | select(length > 0)]' .github/platforms)
+          fi
+          if [ "$RELEASE" != true ] && [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true ]; then
+            os=$(jq -c 'if index(["ubuntu-latest"]) == null then .[:1] else ["ubuntu-latest"] end' <<< "$os")
           fi
           echo "os=$os" >> "$GITHUB_OUTPUT"
           packages=
@@ -53,7 +56,7 @@ jobs:
           echo "packages=${packages% }" >> "$GITHUB_OUTPUT"
           echo "builders=$(jq -c --argjson linux "$linux" 'map(if . == "ubuntu-latest" then $linux[] else . end)' <<< "$os")" >> "$GITHUB_OUTPUT"
         env:
-          PRIVATE: ${{ github.event.repository.private }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ inputs.release }}
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
