@@ -7,5 +7,8 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      all:
+      minor:
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
         patterns: ["*"]

@@ -13,3 +13,12 @@ jobs:
     uses: ./.github/workflows/repo.yml
     with:
       project: false
+  gate:
+    if: ${{ always() }}
+    needs: [repo]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "$REPO" = success
+        env:
+          REPO: ${{ needs.repo.result }}
