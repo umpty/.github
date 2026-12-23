@@ -43,6 +43,3 @@ jobs:
       - run: make lint
       - run: make test
       - run: make audit
-    env:
-      DOTNET_NOLOGO: "1"
-      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
