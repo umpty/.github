@@ -74,8 +74,19 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: linter
+        run: |
+          file=actionlint_1.7.12_linux_amd64.tar.gz
+          gh release download v1.7.12 --repo rhysd/actionlint --pattern "$file" --dir "$RUNNER_TEMP"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/$file" | sha256sum --check
+          mkdir "$RUNNER_TEMP/actionlint"
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/actionlint" actionlint
+          echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: workflows
         run: |
+          actionlint
           printf 'rules:\n  unpinned-uses:\n    config:\n      policies:\n        "umpty/.github/*": ref-pin\n        "*": hash-pin\n  self-repository:\n    disable: true\n' > "$RUNNER_TEMP/zizmor.yml"
           if gh api repos/umpty/.github --silent 2> /dev/null; then
             zizmor --config "$RUNNER_TEMP/zizmor.yml" .github

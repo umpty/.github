@@ -33,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - if: ${{ runner.os == 'Linux' && inputs.packages != '' }}
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $PACKAGES
+        run: sudo apt-get update && xargs sudo apt-get install -y --no-install-recommends <<< "$PACKAGES"
         env:
           PACKAGES: ${{ inputs.packages }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
