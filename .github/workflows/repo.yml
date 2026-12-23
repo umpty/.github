@@ -74,8 +74,19 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: linter
+        run: |
+          file=actionlint_1.7.12_linux_amd64.tar.gz
+          gh release download v1.7.12 --repo rhysd/actionlint --pattern "$file" --dir "$RUNNER_TEMP"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/$file" | sha256sum --check
+          mkdir "$RUNNER_TEMP/actionlint"
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/actionlint" actionlint
+          echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: workflows
         run: |
+          actionlint
           printf 'rules:\n  unpinned-uses:\n    config:\n      policies:\n        "umpty/.github/*": ref-pin\n        "*": hash-pin\n  self-repository:\n    disable: true\n' > "$RUNNER_TEMP/zizmor.yml"
           if gh api repos/umpty/.github --silent 2> /dev/null; then
             zizmor --config "$RUNNER_TEMP/zizmor.yml" .github
@@ -88,6 +99,7 @@ jobs:
         run: typos
       - name: text
         run: |
+          # shellcheck disable=SC2016 # perl expands these, not the shell
           git ls-files -z '*.md' | xargs -0 perl -CSD -ne '
             if (/[\x{2014}\x{2600}-\x{27BF}\x{1F000}-\x{1FAFF}\x{2300}-\x{23FF}\x{2B00}-\x{2BFF}]/) {
               print "::error file=$ARGV,line=$.::em dash or emoji\n";
@@ -106,7 +118,7 @@ jobs:
               status=1
             fi
           done
-          if ! head -n 1 README.md | grep -q '^<img src="\.github/logo\.svg" width="72" height="72" alt="">$'; then
+          if [ "$(head -n 1 README.md)" != '<img src=".github/logo.svg" width="72" height="72" alt="">' ]; then
             echo "::error::README.md must open with the project logo"
             status=1
           fi
@@ -115,7 +127,8 @@ jobs:
               echo "::error::Dockerfile uses an image that is not pinned to a digest"
               status=1
             fi
-            if ! grep -qE '^USER ' Dockerfile || grep -E '^USER ' Dockerfile | tail -n 1 | grep -qE '^USER (root|0)(:|$)'; then
+            user=$(sed -n 's/^USER //p' Dockerfile | tail -n 1)
+            if [[ -z $user || $user =~ ^(root|0)(:|$) ]]; then
               echo "::error::Dockerfile has to end as a user that is not root"
               status=1
             fi
