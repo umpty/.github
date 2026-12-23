@@ -14,10 +14,10 @@ Shared defaults for every umpty repository.
 
 | Workflow | Runs |
 |---|---|
-| `repo.yml` | Secret scan over the full history, workflow audit, Markdown text rules, required files |
-| `rust.yml`, `python.yml`, `ts.yml` | Sets up the toolchain, then `make lint`, `make test`, `make audit` |
+| `repo.yml` | Secret scan over every branch and tag, workflow audit, spelling, Markdown text rules, required files and make targets. With `release: true` also unfilled documents and the organization logo |
+| `<stack>.yml` | Sets up the toolchain, then `make setup`, `make lint`, `make test`, `make audit` |
 
-The language workflows take `os`, a JSON list of runners, and `packages`, system packages to install on Linux.
+The language workflows take `os`, a JSON list of runners, `directory`, the path of the project inside the repository, and `packages`, system packages to install on Linux.
 
 ```yaml
 jobs:
@@ -29,7 +29,7 @@ jobs:
       os: '["ubuntu-latest", "macos-latest", "windows-latest"]'
 ```
 
-The standard itself is in the [handbook](https://github.com/umpty/handbook).
+A job that calls one of these never gets more than `contents: read`. The standard itself is in the [handbook](https://github.com/umpty/handbook).
 
 ## License
 
