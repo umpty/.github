@@ -14,25 +14,22 @@ Shared defaults for every umpty repository.
 
 | Workflow | Runs |
 |---|---|
-| `python.yml` | `ruff check`, `ruff format --check`, `pytest` through uv |
-| `ts.yml` | `npm run lint`, `npm run typecheck`, `npm test` |
-| `rust.yml` | `cargo fmt --check`, `cargo clippy`, `cargo test` |
-| `release.yml` | GitHub release with generated notes for the pushed tag |
+| `repo.yml` | Secret scan over the full history, workflow audit, Markdown text rules, required files |
+| `rust.yml`, `python.yml`, `ts.yml` | Sets up the toolchain, then `make lint`, `make test`, `make audit` |
+
+The language workflows take `os`, a JSON list of runners, and `packages`, system packages to install on Linux.
 
 ```yaml
 jobs:
-  ci:
-    uses: umpty/.github/.github/workflows/python.yml@main
+  repo:
+    uses: umpty/.github/.github/workflows/repo.yml@main
+  check:
+    uses: umpty/.github/.github/workflows/rust.yml@main
+    with:
+      os: '["ubuntu-latest", "macos-latest", "windows-latest"]'
 ```
 
-## Repository standard
-
-- Name in lowercase kebab case, a one line description, three to five topics.
-- `README.md` opens with the project logo at 72 px from `.github/logo.svg`, then the name, one line on what it does, install, usage, development, license.
-- MIT license.
-- `main` is the only long lived branch. Pull requests are squash merged.
-- Releases are `vX.Y.Z` tags following semver. Notes live in GitHub releases.
-- Actions are pinned to a commit and kept current by Dependabot.
+The standard itself is in the [handbook](https://github.com/umpty/handbook).
 
 ## License
 
