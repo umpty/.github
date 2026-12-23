@@ -38,6 +38,9 @@ jobs:
           PACKAGES: ${{ inputs.packages }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: latest-known
+          require-checksums: true
+          working-directory: ${{ inputs.directory }}
           enable-cache: false
       - run: make setup
       - run: make lint
@@ -45,3 +48,4 @@ jobs:
       - run: make audit
     env:
       UV_LOCKED: "1"
+      UV_MANAGED_PYTHON: "1"

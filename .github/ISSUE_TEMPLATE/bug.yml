@@ -9,6 +9,11 @@ body:
       required: true
   - type: textarea
     attributes:
+      label: What should have happened
+    validations:
+      required: true
+  - type: textarea
+    attributes:
       label: Steps to reproduce
     validations:
       required: true
