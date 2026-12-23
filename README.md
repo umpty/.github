@@ -1,4 +1,4 @@
-<img src="profile/logo.svg" width="72" height="72" alt="">
+<img src=".github/logo.svg" width="72" height="72" alt="">
 
 # .github
 
