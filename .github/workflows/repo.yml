@@ -108,6 +108,10 @@ jobs:
             echo "::error::a document in docs still has an empty table row"
             status=1
           fi
+          if [ -f docs/brief.md ] && grep -nE '^\| (Size|Blueprint|Stack|Owner) \| *\|$' docs/brief.md; then
+            echo "::error::docs/brief.md is not filled in"
+            status=1
+          fi
           if echo "4b3ae4f2124a37db9b283f836ce100411d836078454085c810d0acda7e2dc1d8  .github/logo.svg" | shasum -a 256 --check --status; then
             echo "::error::.github/logo.svg is still the organization mark"
             status=1
