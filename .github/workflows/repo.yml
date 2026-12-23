@@ -30,7 +30,7 @@ jobs:
       os: ${{ steps.platforms.outputs.os }}
       builders: ${{ steps.platforms.outputs.builders }}
       packages: ${{ steps.platforms.outputs.packages }}
-      image: ${{ hashFiles('Dockerfile') != '' }}
+      image: ${{ steps.platforms.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,6 +46,7 @@ jobs:
             os=$(jq -c 'if index(["ubuntu-latest"]) == null then .[:1] else ["ubuntu-latest"] end' <<< "$os")
           fi
           echo "os=$os" >> "$GITHUB_OUTPUT"
+          if [ -f Dockerfile ]; then echo "image=true" >> "$GITHUB_OUTPUT"; fi
           packages=
           linux='["ubuntu-latest", "ubuntu-24.04-arm"]'
           if [ -f .github/packages ]; then
