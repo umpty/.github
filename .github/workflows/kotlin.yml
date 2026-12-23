@@ -42,6 +42,10 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ steps.jdk.outputs.version }}
+          cache: ${{ github.ref_type != 'tag' && 'gradle' || '' }}
+          cache-dependency-path: ${{ inputs.directory }}/gradle/verification-metadata.xml
+          cache-path: ~/.gradle/caches/modules-2
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - run: make setup
       - run: make lint
       - run: make test
