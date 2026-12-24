@@ -47,4 +47,13 @@ jobs:
       - run: make setup
       - run: make lint
       - run: make test
+      - id: browser
+        run: test ! -f tests/browser/package-lock.json || echo present=true >> "$GITHUB_OUTPUT"
+      - if: ${{ steps.browser.outputs.present == 'true' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ${{ inputs.directory }}/tests/browser/.node-version
+          package-manager-cache: false
+      - if: ${{ steps.browser.outputs.present == 'true' }}
+        run: make browser
       - run: make audit
