@@ -44,7 +44,7 @@ jobs:
           fi
           if [ "$RELEASE" != true ] && [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true ]; then
             os=$(jq -c 'if index(["ubuntu-latest"]) == null then .[:1] else ["ubuntu-latest"] end' <<< "$os")
-          elif [ "$RELEASE" != true ] && [[ $GITHUB_EVENT_NAME = push || $GITHUB_HEAD_REF = sync-template || $GITHUB_HEAD_REF = dependabot/* ]]; then
+          elif [ "$RELEASE" != true ] && [[ $GITHUB_EVENT_NAME = push || ( $BOT = true && ( $GITHUB_HEAD_REF = sync-template || $GITHUB_HEAD_REF = dependabot/* ) ) ]]; then
             os=$(jq -c 'map(select(test("^(macos|xcode)") | not)) as $rest | if $rest == [] then . else $rest end' <<< "$os")
           fi
           echo "os=$os" >> "$GITHUB_OUTPUT"
@@ -64,6 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ inputs.release }}
+          BOT: ${{ github.event.pull_request.user.type == 'Bot' }}
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: zizmor,typos
@@ -126,15 +127,33 @@ jobs:
           fi
           if [ -f Dockerfile ]; then
             if ! awk '
+              function pinned(name, what) {
+                if (tolower(name) != "scratch" && !(tolower(name) in stages) && name !~ /@sha256:[0-9a-f]{64}$/) {
+                  print "::error::Dockerfile uses " what " that is not pinned to a digest: " name
+                  failed = 1
+                }
+              }
               { sub(/\r$/, "") }
+              text != "" {
+                line = $0
+                sub(/^[ \t]+/, "", line)
+                if (line == text) text = ""
+                next
+              }
+              match($0, /<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) {
+                text = substr($0, RSTART, RLENGTH)
+                gsub(/[<"'"'"'-]/, "", text)
+              }
+              tolower($1) == "copy" || tolower($1) == "add" {
+                for (i = 2; i <= NF; i++) {
+                  if ($i ~ /^--from=/ && $i !~ /^--from=[0-9]+$/) pinned(substr($i, 8), "a file from an image")
+                }
+              }
               tolower($1) == "from" {
                 image = 2
                 while ($image ~ /^--/) image++
                 name = $image
-                if (tolower(name) != "scratch" && !(tolower(name) in stages) && name !~ /@sha256:[0-9a-f]{64}$/) {
-                  print "::error::Dockerfile uses an image that is not pinned to a digest: " name
-                  failed = 1
-                }
+                pinned(name, "an image")
                 if (tolower($(image + 1)) == "as") stages[tolower($(image + 2))] = 1
                 user = ""
               }
