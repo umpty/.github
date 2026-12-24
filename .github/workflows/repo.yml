@@ -57,7 +57,7 @@ jobs:
               echo "::error::.github/packages holds something that is not a package name"
               exit 1
             fi
-            linux='["ubuntu-22.04", "ubuntu-22.04-arm"]'
+            linux='["ubuntu-24.04", "ubuntu-24.04-arm"]'
           fi
           echo "packages=${packages% }" >> "$GITHUB_OUTPUT"
           echo "builders=$(jq -c --argjson linux "$linux" 'map(if . == "ubuntu-latest" then $linux[] else . end)' <<< "$os")" >> "$GITHUB_OUTPUT"
@@ -125,13 +125,28 @@ jobs:
             status=1
           fi
           if [ -f Dockerfile ]; then
-            if grep -E '^FROM ' Dockerfile | grep -vE '^FROM (--platform=\S+ )?(scratch|[a-z][a-z0-9-]*)( AS \S+)?$' | grep -vE '@sha256:[0-9a-f]{64}'; then
-              echo "::error::Dockerfile uses an image that is not pinned to a digest"
-              status=1
-            fi
-            user=$(sed -n 's/^USER //p' Dockerfile | tail -n 1)
-            if [[ -z $user || $user =~ ^(root|0)(:|$) ]]; then
-              echo "::error::Dockerfile has to end as a user that is not root"
+            if ! awk '
+              { sub(/\r$/, "") }
+              tolower($1) == "from" {
+                image = 2
+                while ($image ~ /^--/) image++
+                name = $image
+                if (tolower(name) != "scratch" && !(tolower(name) in stages) && name !~ /@sha256:[0-9a-f]{64}$/) {
+                  print "::error::Dockerfile uses an image that is not pinned to a digest: " name
+                  failed = 1
+                }
+                if (tolower($(image + 1)) == "as") stages[tolower($(image + 2))] = 1
+                user = ""
+              }
+              tolower($1) == "user" { user = $2 }
+              END {
+                if (user == "" || user ~ /^(root|0+)(:|$)/) {
+                  print "::error::the last stage of Dockerfile has to end as a user that is not root"
+                  failed = 1
+                }
+                exit failed
+              }
+            ' Dockerfile; then
               status=1
             fi
           fi
@@ -148,6 +163,40 @@ jobs:
           status=0
           if [ ! -f docs/brief.md ]; then
             echo "::error::docs/brief.md is missing"
+            status=1
+          fi
+          size=$(sed -nE 's/^\| Size \| *([a-z]+) *\|$/\1/p' docs/brief.md | head -n 1)
+          needed=
+          case "$size" in
+            tool) ;;
+            application) needed=docs/architecture.md ;;
+            product) needed="docs/architecture.md docs/roadmap.md" ;;
+            *)
+              echo "::error::the size in docs/brief.md is not tool, application or product"
+              status=1
+              ;;
+          esac
+          for file in $needed; do
+            if [ ! -f "$file" ]; then
+              echo "::error::$file is missing, and the size $size needs it"
+              status=1
+            fi
+          done
+          if [ "$size" = product ] && ! compgen -G 'docs/decisions/*.md' > /dev/null; then
+            echo "::error::docs/decisions is empty, and the size product needs it"
+            status=1
+          fi
+          if [ -f docs/roadmap.md ] && ! awk '
+            /^(Adds|Leaves out|Done when):[ \t]*$/ { if (open) bad = 1; open = 1; next }
+            /^(#|Adds:|Leaves out:|Done when:)/ { if (open) bad = 1; open = 0; next }
+            NF { open = 0 }
+            END { exit bad || open }
+          ' docs/roadmap.md; then
+            echo "::error::docs/roadmap.md has an empty milestone"
+            status=1
+          fi
+          if grep -nx 'Not released yet\.' README.md; then
+            echo "::error::README.md still says that nothing is released"
             status=1
           fi
           if grep -rnE '^\|( *\|)+ *$' docs; then
