@@ -80,6 +80,8 @@ BAD = {
     "root after a quoted heredoc": BASE + "USER app\nRUN echo ' <<EOF'\nUSER root\n",
     "root after a comment with a heredoc": BASE + "USER app\n# see <<EOF\nUSER root\n",
     "root after another instruction with a heredoc": BASE + "USER app\nLABEL a=b <<EOF\nUSER root\n",
+    "root after two backslashes": BASE + "USER app\nRUN echo a\\\\\nUSER root\n",
+    "root in a word over two lines": BASE + "USER app\nUS\\\nER root\n",
     "root in capitals": BASE + "USER app\nuSeR root\n",
     "a user inside another instruction": BASE + "RUN a \\\nuser app\n",
     "a user in a heredoc": BASE + "RUN <<EOF\nuser app\nEOF\n",

@@ -162,10 +162,10 @@ jobs:
               for line in lines:
                   if line.lstrip().startswith("#") or not line.strip():
                       continue
-                  whole += line
-                  if re.search(r"\\[ \t]*$", whole):
-                      whole = re.sub(r"\\[ \t]*$", " ", whole)
+                  if re.search(r"(?<!\\)\\[ \t]*$", line):
+                      whole += re.sub(r"\\[ \t]*$", "", line)
                       continue
+                  whole += line
                   name, _, rest = whole.strip().partition(" ")
                   if "\t" in name:
                       name, _, rest = whole.strip().partition("\t")
