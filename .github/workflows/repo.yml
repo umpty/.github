@@ -44,6 +44,8 @@ jobs:
           fi
           if [ "$RELEASE" != true ] && [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true ]; then
             os=$(jq -c 'if index(["ubuntu-latest"]) == null then .[:1] else ["ubuntu-latest"] end' <<< "$os")
+          elif [ "$RELEASE" != true ] && [[ $GITHUB_EVENT_NAME = push || $GITHUB_HEAD_REF = sync-template || $GITHUB_HEAD_REF = dependabot/* ]]; then
+            os=$(jq -c 'map(select(test("^(macos|xcode)") | not)) as $rest | if $rest == [] then . else $rest end' <<< "$os")
           fi
           echo "os=$os" >> "$GITHUB_OUTPUT"
           if [ -f Dockerfile ]; then echo "image=true" >> "$GITHUB_OUTPUT"; fi
