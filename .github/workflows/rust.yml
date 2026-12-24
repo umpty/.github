@@ -53,7 +53,11 @@ jobs:
           if cargo metadata --no-deps --format-version 1 | jq -e 'any(.packages[].targets[]; .kind | index("bin"))' > /dev/null; then
             sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
             rustup target add "$(uname -m)-unknown-linux-musl"
-            cargo check --locked --target "$(uname -m)-unknown-linux-musl"
+            cargo check --locked --target "$(uname -m)-unknown-linux-musl" || {
+              status=$?
+              echo "::error::The static Linux build could not compile the project. A dependency with C++ code or a system library needs .github/packages, see https://github.com/umpty/handbook/blob/main/rust.md#release"
+              exit "$status"
+            }
           fi
       - run: make test
       - run: make audit
