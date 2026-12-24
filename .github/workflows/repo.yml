@@ -140,9 +140,10 @@ jobs:
                 if (line == text) text = ""
                 next
               }
-              match($0, /<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) {
+              /^[ \t]*#/ { next }
+              match($0, /[ \t][0-9]*<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) {
                 text = substr($0, RSTART, RLENGTH)
-                gsub(/[<"'"'"'-]/, "", text)
+                sub(/^[ \t]*[0-9]*<<-?["'"'"']?/, "", text)
               }
               tolower($1) == "copy" || tolower($1) == "add" {
                 for (i = 2; i <= NF; i++) {
