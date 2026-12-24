@@ -326,4 +326,11 @@ jobs:
             echo "::error::.github/logo.svg is still the organization mark"
             status=1
           fi
+          topics=$(gh api "repos/$GITHUB_REPOSITORY/topics" --jq '.names | length')
+          if [ "$topics" -lt 5 ]; then
+            echo "::error::$GITHUB_REPOSITORY has $topics topics and needs at least 5, see https://github.com/umpty/handbook/blob/main/writing.md#topics"
+            status=1
+          fi
           exit "$status"
+        env:
+          GH_TOKEN: ${{ github.token }}

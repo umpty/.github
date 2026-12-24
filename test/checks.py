@@ -13,7 +13,7 @@ failed = 0
 
 def step(name):
     found = re.search(
-        rf"      - name: {name}\n(?:        if:[^\n]*\n)?        run: \|\n(.*?)(?=\n      - |\Z)", WORKFLOW, re.S
+        rf"      - name: {name}\n(?:        if:[^\n]*\n)?        run: \|\n(.*?)(?=\n      - |\n        [a-z]|\Z)", WORKFLOW, re.S
     )
     return "\n".join(line[10:] for line in found[1].split("\n"))
 
@@ -111,13 +111,14 @@ product = tool | {
     "docs/roadmap.md": ROADMAP,
     "docs/decisions/0001-a.md": "x\n",
 }
-release = step("release")
+release = "gh() { echo 5; }\n" + step("release")
 expect("releases a tool", release, tool, True)
 expect("releases a product", release, product, True)
 expect("wants the documents of a product", release, tool | {"docs/brief.md": product["docs/brief.md"]}, False)
 expect("wants a filled roadmap", release, product | {"docs/roadmap.md": ROADMAP.replace("- a\n", "")}, False)
 expect("wants a README that is up to date", release, tool | {"README.md": "# a\n\nNot released yet.\n"}, False)
 expect("wants a filled brief", release, tool | {"docs/brief.md": BRIEF.replace("| cli |", "| |")}, False)
+expect("wants enough topics", "gh() { echo 4; }\n" + step("release"), tool, False, "4 topics")
 
 text = "git init --quiet\ngit add --all\n" + step("text")
 KEYS = {
