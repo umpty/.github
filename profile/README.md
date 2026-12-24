@@ -6,7 +6,7 @@ How everything here is built.
 
 ### Templates
 
-[Rust](https://github.com/umpty/template-rust) | [Python](https://github.com/umpty/template-python) | [TypeScript](https://github.com/umpty/template-ts) | [Web](https://github.com/umpty/template-web) | [Go](https://github.com/umpty/template-go) | [C++](https://github.com/umpty/template-cpp) | [Swift](https://github.com/umpty/template-swift) | [Kotlin](https://github.com/umpty/template-kotlin) | [C#](https://github.com/umpty/template-csharp) | [PHP](https://github.com/umpty/template-php)
+[Rust](https://github.com/umpty/template-rust) | [Python](https://github.com/umpty/template-python) | [TypeScript](https://github.com/umpty/template-ts) | [Web](https://github.com/umpty/template-web) | [Go](https://github.com/umpty/template-go) | [C++](https://github.com/umpty/template-cpp) | [Swift](https://github.com/umpty/template-swift) | [Kotlin](https://github.com/umpty/template-kotlin) | [C#](https://github.com/umpty/template-csharp) | [PHP](https://github.com/umpty/template-php) | [PHP application](https://github.com/umpty/template-php-app)
 
 ### Install
 
