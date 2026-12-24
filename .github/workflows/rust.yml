@@ -48,5 +48,12 @@ jobs:
           tool: cargo-deny,cargo-llvm-cov,cargo-machete
       - run: make setup
       - run: make lint
+      - if: ${{ runner.os == 'Linux' && inputs.packages == '' && github.ref_type != 'tag' }}
+        run: |
+          if cargo metadata --no-deps --format-version 1 | jq -e 'any(.packages[].targets[]; .kind | index("bin"))' > /dev/null; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+            rustup target add "$(uname -m)-unknown-linux-musl"
+            cargo check --locked --target "$(uname -m)-unknown-linux-musl"
+          fi
       - run: make test
       - run: make audit
