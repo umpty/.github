@@ -104,8 +104,11 @@ jobs:
         run: |
           # shellcheck disable=SC2016 # perl expands these, not the shell
           git ls-files -z '*.md' | xargs -0 perl -CSD -ne '
-            if (/[\x{2014}\x{2600}-\x{27BF}\x{1F000}-\x{1FAFF}\x{2300}-\x{23FF}\x{2B00}-\x{2BFF}]/) {
-              print "::error file=$ARGV,line=$.::em dash or emoji\n";
+            my %kinds;
+            $kinds{$_ eq "\x{2014}" ? "em dash" : $_ eq "\x{2713}" ? "check mark" : "emoji or symbol"} = 1
+              for /[\x{2014}\x{231A}\x{231B}\x{2328}\x{23CF}\x{23E9}-\x{23F3}\x{23F8}-\x{23FA}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{1F000}-\x{1FAFF}]/g;
+            if (%kinds) {
+              print "::error file=$ARGV,line=$.::", join(", ", sort keys %kinds), "\n";
               $found = 1;
             }
             close ARGV if eof;
