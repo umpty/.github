@@ -25,7 +25,7 @@ def run(script, directory):
     return result.returncode == 0, result.stdout + result.stderr
 
 
-def expect(name, script, files, accepted):
+def expect(name, script, files, accepted, says=""):
     global failed
     with tempfile.TemporaryDirectory() as directory:
         for path, content in files.items():
@@ -33,7 +33,7 @@ def expect(name, script, files, accepted):
             os.makedirs(target.parent, exist_ok=True)
             target.write_text(content, encoding="utf-8")
         passed, output = run(script, directory)
-    if passed != accepted:
+    if passed != accepted or says not in output:
         failed += 1
         print(f"FAIL {name}\n{output}")
     else:
@@ -118,5 +118,42 @@ expect("wants the documents of a product", release, tool | {"docs/brief.md": pro
 expect("wants a filled roadmap", release, product | {"docs/roadmap.md": ROADMAP.replace("- a\n", "")}, False)
 expect("wants a README that is up to date", release, tool | {"README.md": "# a\n\nNot released yet.\n"}, False)
 expect("wants a filled brief", release, tool | {"docs/brief.md": BRIEF.replace("| cli |", "| |")}, False)
+
+text = "git init --quiet\ngit add --all\n" + step("text")
+KEYS = {
+    "the command key": "\u2318",
+    "the option key": "\u2325",
+    "the control key": "\u2303",
+    "the return key": "\u23ce",
+    "the delete key": "\u232b",
+    "the escape key": "\u238b",
+    "the symbol before the media buttons": "\u23e8",
+    "a triangle between the media buttons": "\u23f4",
+    "the symbol after the media buttons": "\u23fb",
+    "an arrow": "\u2192",
+    "a double hyphen": "--",
+}
+MARKS = {
+    "an em dash": ("\u2014", "::em dash\n"),
+    "a check mark": ("\u2713", "::check mark\n"),
+    "an em dash and a check mark": ("\u2014 \u2713", "::check mark, em dash\n"),
+    "a watch": ("\u231a", "::emoji or symbol\n"),
+    "an hourglass": ("\u231b", "::emoji or symbol\n"),
+    "a keyboard": ("\u2328", "::emoji or symbol\n"),
+    "an eject button": ("\u23cf", "::emoji or symbol\n"),
+    "a fast forward button": ("\u23e9", "::emoji or symbol\n"),
+    "an alarm clock": ("\u23f0", "::emoji or symbol\n"),
+    "an hourglass with sand": ("\u23f3", "::emoji or symbol\n"),
+    "a pause button": ("\u23f8", "::emoji or symbol\n"),
+    "a record button": ("\u23fa", "::emoji or symbol\n"),
+    "a heavy check mark": ("\u2714", "::emoji or symbol\n"),
+    "a star": ("\u2b50", "::emoji or symbol\n"),
+    "a rocket": ("\U0001f680", "::emoji or symbol\n"),
+}
+for name, mark in KEYS.items():
+    expect(f"accepts {name}", text, {"README.md": f"# a\n\nPress {mark}K.\n"}, True)
+for name, (mark, message) in MARKS.items():
+    expect(f"refuses {name}", text, {"README.md": f"# a\n\nDone {mark}\n"}, False, "file=README.md,line=3" + message)
+expect("reads only Markdown", text, {"README.md": "# a\n", "a.txt": "\u2014\n"}, True)
 
 raise SystemExit(failed)
