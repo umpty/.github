@@ -145,6 +145,15 @@ jobs:
                 text = substr($0, RSTART, RLENGTH)
                 sub(/^[ \t]*[0-9]*<<-?["'"'"']?/, "", text)
               }
+              /--mount=/ {
+                count = split($0, options, /[ \t,]+/)
+                for (i = 1; i <= count; i++) {
+                  if (options[i] ~ /^(--mount=)?from=/) {
+                    sub(/^(--mount=)?from=/, "", options[i])
+                    if (options[i] !~ /^[0-9]+$/) pinned(options[i], "a mount from an image")
+                  }
+                }
+              }
               tolower($1) == "copy" || tolower($1) == "add" {
                 for (i = 2; i <= NF; i++) {
                   if ($i ~ /^--from=/ && $i !~ /^--from=[0-9]+$/) pinned(substr($i, 8), "a file from an image")
