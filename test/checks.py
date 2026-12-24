@@ -1,0 +1,120 @@
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOW = (ROOT / ".github/workflows/repo.yml").read_text(encoding="utf-8")
+DIGEST = "@sha256:" + "a" * 64
+BASE = f"FROM base{DIGEST}\n"
+failed = 0
+
+
+def step(name):
+    found = re.search(
+        rf"      - name: {name}\n(?:        if:[^\n]*\n)?        run: \|\n(.*?)(?=\n      - |\Z)", WORKFLOW, re.S
+    )
+    return "\n".join(line[10:] for line in found[1].split("\n"))
+
+
+def run(script, directory):
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script], cwd=directory, capture_output=True, text=True, check=False
+    )
+    return result.returncode == 0, result.stdout + result.stderr
+
+
+def expect(name, script, files, accepted):
+    global failed
+    with tempfile.TemporaryDirectory() as directory:
+        for path, content in files.items():
+            target = Path(directory, path)
+            os.makedirs(target.parent, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        passed, output = run(script, directory)
+    if passed != accepted:
+        failed += 1
+        print(f"FAIL {name}\n{output}")
+    else:
+        print(f"ok {name}")
+
+
+layout = step("layout")
+image = "status=0\n" + layout[layout.index("if [ -f Dockerfile") : layout.index("for target in")] + "\nexit $status"
+END = "USER app\n"
+GOOD = {
+    "a pinned image": BASE + END,
+    "a stage": f"FROM base{DIGEST} AS build\nFROM build\nUSER 1000:1000\n",
+    "the user of an earlier stage": f"FROM base{DIGEST} AS build\nUSER app\nFROM build\n",
+    "a platform": f"FROM --platform=$BUILDPLATFORM base{DIGEST} AS build\nFROM scratch\nUSER 65532\n",
+    "a copy from a stage": f"FROM base{DIGEST} AS Build\nFROM scratch\nCOPY --from=build /a /b\nCOPY --from=0 /a /b\nUSER 1\n",
+    "a copy from a pinned image": BASE + f"COPY --chown=1 --from=nginx{DIGEST} /a /b\n" + END,
+    "a mount from a stage": f"FROM base{DIGEST} AS build\n{BASE}RUN --mount=type=bind,from=build,target=/n --mount=type=cache,target=/c x\n{END}",
+    "a mount from a pinned image": BASE + f"RUN --mount=type=bind,from=nginx{DIGEST},target=/n x\n" + END,
+    "a heredoc with words of Docker": BASE + "RUN python3 <<'EOF'\nfrom pathlib import Path\nuser root\nEOF\n" + END,
+    "two heredocs": BASE + "COPY <<A <<B /x/\nFROM x\nA\nUSER root\nB\n" + END,
+    "a heredoc with tabs": BASE + 'RUN cat <<-"END"\n\tuser root\n\tEND\n' + END,
+    "a comment with a heredoc": BASE + "# written with <<EOF\n" + END,
+    "a here string": BASE + "RUN cat <<<hello\nRUN echo $((1<<x))\n" + END,
+    "a query over two lines": BASE + "RUN sql select a \\\n  from table\n" + END,
+    "a comment inside an instruction": BASE + "RUN a \\\n# from x\n\n  b\n" + END,
+    "a pinned syntax": f"# syntax=docker/dockerfile:1{DIGEST}\n" + BASE + END,
+    "line ends of Windows": (BASE + "RUN a \\\n b\n" + END).replace("\n", "\r\n"),
+    "a quoted user": BASE + 'USER "app"\n',
+}
+BAD = {
+    "an image without a digest": "FROM ubuntu\n" + END,
+    "lower case": "from alpine:3.22\n" + END,
+    "a variable as image": "ARG X=ubuntu\nFROM $X\n" + END,
+    "no user": BASE,
+    "no user in the last stage": f"FROM base{DIGEST} AS build\nUSER app\nFROM scratch\nCOPY a b\n",
+    "root": BASE + "USER  root\n",
+    "root by number": BASE + "USER 0:0\n",
+    "root by another number": BASE + "USER 00\n",
+    "root with a sign": BASE + "USER +0\n",
+    "root in quotes": BASE + 'USER "root"\n',
+    "root on the next line": BASE + "USER app\nUSER \\\nroot\n",
+    "root in a variable": BASE + "ARG who=root\nUSER $who\n",
+    "root after an escaped space": BASE + "USER app\nRUN echo a\\ <<EOF\nUSER root\n",
+    "root after a quoted heredoc": BASE + "USER app\nRUN echo ' <<EOF'\nUSER root\n",
+    "root after a comment with a heredoc": BASE + "USER app\n# see <<EOF\nUSER root\n",
+    "root after another instruction with a heredoc": BASE + "USER app\nLABEL a=b <<EOF\nUSER root\n",
+    "root in capitals": BASE + "USER app\nuSeR root\n",
+    "a user inside another instruction": BASE + "RUN a \\\nuser app\n",
+    "a user in a heredoc": BASE + "RUN <<EOF\nuser app\nEOF\n",
+    "a copy from an image": BASE + "COPY --from=nginx:latest /a /b\n" + END,
+    "a copy over two lines": BASE + "COPY \\\n--from=nginx:latest /a /b\n" + END,
+    "a copy with quotes": BASE + 'COPY --from="nginx:latest" /a /b\n' + END,
+    "a copy when it is built on": BASE + "ONBUILD COPY --from=nginx:latest /a /b\n" + END,
+    "a mount from an image": BASE + "RUN --mount=type=bind,from=nginx:latest,target=/n x\n" + END,
+    "a mount in quotes": BASE + 'RUN --mount="from=nginx:latest,target=/n" x\n' + END,
+    "a mount after another one": BASE + "RUN --network=none --mount=type=cache,target=/c --mount=from=nginx,target=/n x\n" + END,
+    "a syntax without a digest": "# syntax=docker/dockerfile:1\n" + BASE + END,
+    "another escape": "# escape=`\n" + BASE + END,
+    "another language": "// syntax=evil\n" + BASE + END,
+    "an image named like a number": BASE + "FROM 0\n" + END,
+}
+for name, content in GOOD.items():
+    expect(f"accepts {name}", image, {"Dockerfile": content}, True)
+for name, content in BAD.items():
+    expect(f"refuses {name}", image, {"Dockerfile": content}, False)
+
+BRIEF = "# Brief\n\n| Field | Value |\n|---|---|\n| Size | tool |\n| Blueprint | cli |\n| Stack | rust |\n| Owner | a |\n\n## Problem\n\nIt is slow.\n"
+ROADMAP = "# Roadmap\n\n## 0.1\n\nStatus: done\n\nAdds:\n\n- a\n\nLeaves out: b\n\nDone when:\n\n- c\n"
+tool = {"docs/brief.md": BRIEF, "README.md": "# a\n", ".github/logo.svg": "<svg/>"}
+product = tool | {
+    "docs/brief.md": BRIEF.replace("| tool |", "| product |"),
+    "docs/architecture.md": "# Architecture\n\nx\n",
+    "docs/roadmap.md": ROADMAP,
+    "docs/decisions/0001-a.md": "x\n",
+}
+release = step("release")
+expect("releases a tool", release, tool, True)
+expect("releases a product", release, product, True)
+expect("wants the documents of a product", release, tool | {"docs/brief.md": product["docs/brief.md"]}, False)
+expect("wants a filled roadmap", release, product | {"docs/roadmap.md": ROADMAP.replace("- a\n", "")}, False)
+expect("wants a README that is up to date", release, tool | {"README.md": "# a\n\nNot released yet.\n"}, False)
+expect("wants a filled brief", release, tool | {"docs/brief.md": BRIEF.replace("| cli |", "| |")}, False)
+
+raise SystemExit(failed)
