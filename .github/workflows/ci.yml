@@ -13,12 +13,21 @@ jobs:
     uses: ./.github/workflows/repo.yml
     with:
       project: false
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 test/checks.py
   gate:
     if: ${{ always() }}
-    needs: [repo]
+    needs: [repo, test]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: test "$REPO" = success
+      - run: test "$REPO" = success && test "$TEST" = success
         env:
           REPO: ${{ needs.repo.result }}
+          TEST: ${{ needs.test.result }}

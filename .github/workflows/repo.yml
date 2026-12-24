@@ -126,56 +126,117 @@ jobs:
             status=1
           fi
           if [ -f Dockerfile ]; then
-            if ! awk '
-              function pinned(name, what) {
-                if (tolower(name) != "scratch" && !(tolower(name) in stages) && name !~ /@sha256:[0-9a-f]{64}$/) {
-                  print "::error::Dockerfile uses " what " that is not pinned to a digest: " name
-                  failed = 1
-                }
-              }
-              { sub(/\r$/, "") }
-              text != "" {
-                line = $0
-                sub(/^[ \t]+/, "", line)
-                if (line == text) text = ""
-                next
-              }
-              /^[ \t]*#/ { next }
-              match($0, /[ \t][0-9]*<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/) {
-                text = substr($0, RSTART, RLENGTH)
-                sub(/^[ \t]*[0-9]*<<-?["'"'"']?/, "", text)
-              }
-              /--mount=/ {
-                count = split($0, options, /[ \t,]+/)
-                for (i = 1; i <= count; i++) {
-                  if (options[i] ~ /^(--mount=)?from=/) {
-                    sub(/^(--mount=)?from=/, "", options[i])
-                    if (options[i] !~ /^[0-9]+$/) pinned(options[i], "a mount from an image")
-                  }
-                }
-              }
-              tolower($1) == "copy" || tolower($1) == "add" {
-                for (i = 2; i <= NF; i++) {
-                  if ($i ~ /^--from=/ && $i !~ /^--from=[0-9]+$/) pinned(substr($i, 8), "a file from an image")
-                }
-              }
-              tolower($1) == "from" {
-                image = 2
-                while ($image ~ /^--/) image++
-                name = $image
-                pinned(name, "an image")
-                if (tolower($(image + 1)) == "as") stages[tolower($(image + 2))] = 1
-                user = ""
-              }
-              tolower($1) == "user" { user = $2 }
-              END {
-                if (user == "" || user ~ /^(root|0+)(:|$)/) {
-                  print "::error::the last stage of Dockerfile has to end as a user that is not root"
-                  failed = 1
-                }
-                exit failed
-              }
-            ' Dockerfile; then
+            if ! python3 -I - <<'PYTHON'; then
+          import re
+          import sys
+
+          PINNED = re.compile(r"[^\s$]+@sha256:[0-9a-f]{64}")
+          USER = re.compile(r"([A-Za-z_][A-Za-z0-9_.-]*|[1-9][0-9]*)(:[A-Za-z0-9_.-]+)?")
+          problems = []
+          stages = {}
+
+
+          def image(name, what):
+              if name.lower() not in stages and not PINNED.fullmatch(name):
+                  problems.append(f"{what} is not pinned to a digest: {name}")
+
+
+          def words(text):
+              return re.findall(r"""(?:\\.|[^\s"'\\]|"(?:\\.|[^"\\])*"|'[^']*'|["'\\])+""", text)
+
+
+          def bare(word):
+              return re.sub(r"""["'\\]""", "", word)
+
+
+          def heredocs(text):
+              for word in words(text):
+                  match = re.fullmatch(r"\d*<<(-?)([^<]+)", word)
+                  if match:
+                      yield match[1] == "-", bare(match[2])
+
+
+          def instructions(lines):
+              whole = ""
+              lines = iter(lines)
+              for line in lines:
+                  if line.lstrip().startswith("#") or not line.strip():
+                      continue
+                  whole += line
+                  if re.search(r"\\[ \t]*$", whole):
+                      whole = re.sub(r"\\[ \t]*$", " ", whole)
+                      continue
+                  name, _, rest = whole.strip().partition(" ")
+                  if "\t" in name:
+                      name, _, rest = whole.strip().partition("\t")
+                  whole = ""
+                  name = name.upper()
+                  yield name, rest.strip()
+                  inner = name if name != "ONBUILD" else rest.split()[0].upper()
+                  if inner in ("RUN", "COPY", "ADD"):
+                      for tabs, end in heredocs(rest):
+                          for body in lines:
+                              if (body.lstrip("\t") if tabs else body) == end:
+                                  break
+              if whole.strip():
+                  problems.append("the last instruction is not finished")
+
+
+          def options(rest):
+              for word in words(rest):
+                  if not word.startswith("--"):
+                      return
+                  yield bare(word)
+
+
+          lines = open("Dockerfile", encoding="utf-8-sig").read().replace("\r\n", "\n").split("\n")
+          if re.match(r"\s*(//|\{|#!)", lines[0]):
+              problems.append("the first line selects another syntax")
+          for line in lines:
+              directive = re.fullmatch(r"\s*#\s*([A-Za-z]+)\s*=\s*(\S.*?)\s*", line)
+              if not directive:
+                  break
+              if directive[1].lower() == "syntax":
+                  image(directive[2], "the syntax image")
+              if directive[1].lower() == "escape":
+                  problems.append("the escape directive is not supported")
+
+          stage = ""
+          user = ""
+          for name, rest in instructions(lines):
+              if name == "ONBUILD":
+                  name, _, rest = rest.partition(" ")
+                  name = name.upper()
+                  if name == "USER":
+                      continue
+              if name == "FROM":
+                  parts = [bare(word) for word in words(rest) if not word.startswith("--")]
+                  base = parts[0] if parts else ""
+                  if base.lower() != "scratch":
+                      image(base, "an image")
+                  user = stages.get(base.lower(), "")
+                  stage = parts[2].lower() if len(parts) > 2 and parts[1].lower() == "as" else f"stage {len(stages)}"
+                  stages[stage] = user
+              elif name == "USER":
+                  user = bare(rest)
+                  stages[stage] = user
+              elif name in ("COPY", "ADD", "RUN"):
+                  for option in options(rest):
+                      key, _, value = option.partition("=")
+                      if key == "--from" and not value.isdigit():
+                          image(value, "the source of a copy")
+                      if key == "--mount":
+                          for field in value.split(","):
+                              left, _, right = field.partition("=")
+                              if left.strip().lower() == "from" and not right.isdigit():
+                                  image(right, "the source of a mount")
+
+          if not USER.fullmatch(user) or user.split(":")[0].lower() == "root":
+              problems.append("the last stage has to end as a named user that is not root")
+          for problem in problems:
+              print(f"::error file=Dockerfile::{problem}")
+          sys.exit(bool(problems))
+          PYTHON
               status=1
             fi
           fi
