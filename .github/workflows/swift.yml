@@ -17,7 +17,14 @@ permissions:
   contents: read
 
 jobs:
+  later:
+    if: ${{ inputs.os == '["later"]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "::notice::This project only runs on macOS. The pull request of a release and the weekly run check it."
   check:
+    if: ${{ inputs.os != '["later"]' }}
     strategy:
       fail-fast: false
       matrix:
