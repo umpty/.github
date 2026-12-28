@@ -65,6 +65,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ inputs.release }}
           TITLE: ${{ github.event.pull_request.title }}
+      - name: branch
+        run: |
+          if [ "$BRANCH" = release ] && [ "$SOURCE" = "$GITHUB_REPOSITORY" ]; then
+            echo "::error::a pull request cannot come from the branch release: that one always points at the latest release, and the workflow could not move it any more. Name the branch after the version, such as release-v0.1.0"
+            exit 1
+          fi
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          SOURCE: ${{ github.event.pull_request.head.repo.full_name }}
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: zizmor,typos

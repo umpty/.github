@@ -1,5 +1,6 @@
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 from pathlib import Path
@@ -156,5 +157,43 @@ for name, mark in KEYS.items():
 for name, (mark, message) in MARKS.items():
     expect(f"refuses {name}", text, {"README.md": f"# a\n\nDone {mark}\n"}, False, "file=README.md,line=3" + message)
 expect("reads only Markdown", text, {"README.md": "# a\n", "a.txt": "\u2014\n"}, True)
+
+
+
+def environment(name, event):
+    """Fills in the variables of a step from an event, as GitHub does: what is not there is empty."""
+    block = re.search(rf"      - name: {name}\n.*?\n        env:\n((?:          [^\n]*\n)+)", WORKFLOW, re.S)[1]
+    lines = []
+    for variable, path in re.findall(r"          (\w+): \$\{\{ github\.event\.([\w.]+) \}\}\n", block):
+        value = event
+        for key in path.split("."):
+            value = value.get(key) if isinstance(value, dict) else None
+        lines.append(f"{variable}={shlex.quote(value or '')}\n")
+    assert len(lines) == len(block.splitlines()), block
+    return "".join(lines)
+
+
+def pull(branch, source):
+    return {"pull_request": {"head": {"ref": branch, "repo": source and {"full_name": source}}}}
+
+
+OWN = "umpty/a"
+EVENTS = {
+    "an ordinary pull request": (pull("retry-timeout", OWN), True),
+    "a pull request of a release": (pull("release-v0.1.0", OWN), True),
+    "a branch in a directory": (pull("a/release", OWN), True),
+    "a pull request of Dependabot": (pull("dependabot/cargo/minor-1a2b3c", OWN), True),
+    "a fork": (pull("retry-timeout", "someone/a"), True),
+    "the branch release of a fork": (pull("release", "someone/a"), True),
+    "a fork that is gone": (pull("release", None), True),
+    "a branch with a command in it": (pull("$(exit${IFS}1)", OWN), True),
+    "a push": ({"ref": "refs/heads/main"}, True),
+    "a schedule": ({"schedule": "17 5 * * 1"}, True),
+    "a run by hand": ({"inputs": None}, True),
+    "the own branch release": (pull("release", OWN), False),
+}
+for name, (event, accepted) in EVENTS.items():
+    script = f"GITHUB_REPOSITORY={OWN}\n" + environment("branch", event) + step("branch")
+    expect(f"{'accepts' if accepted else 'refuses'} {name}", script, {}, accepted, "" if accepted else "such as release-v0.1.0")
 
 raise SystemExit(failed)
