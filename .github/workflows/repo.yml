@@ -250,6 +250,22 @@ jobs:
           ' "$base"
         env:
           PATHS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - name: messages
+        run: |
+          base=${MESSAGES_BASE:-}
+          if [ -z "${base//0/}" ] || ! git cat-file -e "$base^{commit}" 2> /dev/null; then
+            base=$(git merge-base HEAD origin/main 2> /dev/null || true)
+          fi
+          found=$({ git log --format=%B ${base:+"$base..HEAD"}; printf '%s\n' "${BODY:-}"; } |
+            grep -iE '^(co-authored-by:|[^a-z]*generated (with|by) )' | grep -vF '[bot]' || true)
+          if [ -n "$found" ]; then
+            echo "::error::a commit message or the pull request text has a co-author or tool line: remove it and write the commit again"
+            printf '%s\n' "$found"
+            exit 1
+          fi
+        env:
+          MESSAGES_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BODY: ${{ github.event.pull_request.body }}
       - name: logo
         run: |
           if [ -f .github/logo.svg ]; then
