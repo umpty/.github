@@ -1,0 +1,112 @@
+name: scan
+
+on:
+  workflow_call:
+    inputs:
+      codeql:
+        type: boolean
+        default: true
+      semgrep:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      linux: ${{ steps.plan.outputs.linux }}
+      semgrep: ${{ steps.plan.outputs.semgrep }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        run: |
+          slot=$(( 16#$(printf '%s' "3 $GITHUB_REPOSITORY" | sha256sum | cut -c1-4) % 7 ))
+          weekly=false
+          if [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = schedule ] && [ "$(date -u +%w)" = "$slot" ]; }; then
+            weekly=true
+          fi
+          linux=()
+          semgrep=false
+          if [ "$CODEQL" = true ] && { [ "$weekly" = true ] || [ "$EVENT" != schedule ]; }; then
+            if [ -n "$(git ls-files '.github/workflows/*.yml' '.github/workflows/*.yaml')" ]; then linux+=(actions); fi
+            if [ -n "$(git ls-files '*.py')" ]; then linux+=(python); fi
+            if [ -f gradlew ]; then linux+=(java-kotlin); fi
+          fi
+          if [ -n "$SEMGREP" ] && [ "$weekly" = true ]; then semgrep=true; fi
+          {
+            echo "linux=$(jq -cn '$ARGS.positional' --args "${linux[@]}")"
+            echo "semgrep=$semgrep"
+          } >> "$GITHUB_OUTPUT"
+          echo "::notice::day $slot of the week, today $(date -u +%w): linux ${linux[*]:-none}, semgrep $semgrep"
+        env:
+          EVENT: ${{ github.event_name }}
+          CODEQL: ${{ inputs.codeql }}
+          SEMGREP: ${{ inputs.semgrep }}
+  linux:
+    needs: plan
+    if: ${{ needs.plan.outputs.linux != '[]' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        language: ${{ fromJSON(needs.plan.outputs.linux) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: ${{ matrix.language == 'java-kotlin' }}
+        id: jdk
+        run: sed -n 's/^toolchainVersion=/version=/p' gradle/gradle-daemon-jvm.properties >> "$GITHUB_OUTPUT"
+      - if: ${{ matrix.language == 'java-kotlin' }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ steps.jdk.outputs.version }}
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.language == 'java-kotlin' && 'manual' || 'none' }}
+      - if: ${{ matrix.language == 'java-kotlin' }}
+        run: |
+          sed -i 's/^kotlin = .*/kotlin = "2.4.21"/' build-logic/gradle/libs.versions.toml
+          sh ./gradlew --no-daemon --write-locks --dependency-verification=off classes testClasses
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+  semgrep:
+    needs: plan
+    if: ${{ needs.plan.outputs.semgrep == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          args=()
+          for rules in $RULES; do args+=(--config "$rules"); done
+          docker run --rm --volume "$PWD:/src" --workdir /src \
+            semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 \
+            semgrep scan "${args[@]}" --metrics off --exclude vendor --exclude node_modules --exclude .build \
+            --sarif --output /src/semgrep.sarif
+        env:
+          RULES: ${{ inputs.semgrep }}
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
