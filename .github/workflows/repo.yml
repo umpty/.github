@@ -76,7 +76,7 @@ jobs:
           SOURCE: ${{ github.event.pull_request.head.repo.full_name }}
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: zizmor,typos
+          tool: zizmor,typos,uv
       - name: secrets
         run: |
           file=gitleaks_8.30.1_linux_x64.tar.gz
@@ -250,6 +250,14 @@ jobs:
           ' "$base"
         env:
           PATHS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - name: logo
+        run: |
+          if [ -f .github/logo.svg ]; then
+            gh api repos/umpty/handbook/contents/scripts/mark -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/mark"
+            uv run --quiet --no-project --script "$RUNNER_TEMP/mark" fit .github/logo.svg
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: layout
         if: ${{ inputs.project }}
         run: |
