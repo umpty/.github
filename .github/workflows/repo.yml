@@ -123,6 +123,133 @@ jobs:
             close ARGV if eof;
             END { exit 1 if $found }
           '
+      - name: paths
+        run: |
+          empty=$(git hash-object -t tree /dev/null)
+          base=${PATHS_BASE:-}
+          if [ -n "${PATHS_ALL:-}" ]; then
+            base=$empty
+          elif [ -z "${base//0/}" ] || ! git cat-file -e "$base^{commit}" 2> /dev/null; then
+            base=$(git merge-base HEAD origin/main 2> /dev/null || echo "$empty")
+          fi
+          perl -e '
+            use strict;
+            use warnings;
+            my ($base) = @ARGV;
+            my %names = map { $_ => 1 } qw(
+              a ada alice ann anna antek bar bob carl dora eve example foo fred guest jane john kim linuxbrew me
+              name new nonroot ops other pathwhy robot root runner sam shared somebody someone test tester ubuntu
+              user username vscode web x you yourname zap
+            );
+            my $failed = 0;
+            sub git {
+              open(my $out, q{-|}, q{git}, @_) or die "git: $!";
+              local $/;
+              my $text = <$out> // q{};
+              close($out) or die "git @_ failed\n";
+              return $text;
+            }
+            sub clean { my $s = shift; $s =~ s/[^\x20-\x7e]/?/g; return $s; }
+            sub report {
+              my ($path, $line, $message) = @_;
+              my $file = clean($path);
+              $file =~ s/%/%25/g;
+              $file =~ s/:/%3A/g;
+              $file =~ s/,/%2C/g;
+              $failed = 1;
+              print "::error file=$file", ($line ? ",line=$line" : q{}), "::", $message, "\n";
+            }
+            my $hint = q{ To keep it on purpose, add pathguard:ignore to the line, or list the file in .pathguardignore.};
+            my @listed;
+            if (open(my $in, q{<}, q{.pathguardignore})) {
+              while (my $entry = <$in>) {
+                chomp $entry;
+                push @listed, $entry if $entry =~ /\S/ && $entry !~ /^#/;
+              }
+              close $in;
+            }
+            sub listed {
+              my $path = shift;
+              for my $entry (@listed) {
+                return 1 if $path eq $entry || ($entry =~ m{/$} && index($path, $entry) == 0);
+              }
+              return 0;
+            }
+            sub outside {
+              my ($path, $target) = @_;
+              return q{absolute} if $target =~ m{^[/\\~]|^[A-Za-z]:};
+              my @stack = split m{/}, $path;
+              pop @stack;
+              for my $part (split m{/}, $target) {
+                next if $part eq q{} || $part eq q{.};
+                if ($part eq q{..}) {
+                  return q{outside} unless @stack;
+                  pop @stack;
+                } else {
+                  push @stack, $part;
+                }
+              }
+              return q{};
+            }
+            sub scan {
+              my ($path, $number, $text) = @_;
+              return if $text =~ /pathguard:ignore/;
+              while ($text =~ m{(?:^|[^A-Za-z0-9_.\}\)\]\$~/-]|file://)/(?:Users|home)/([A-Za-z0-9._-]+)}g) {
+                next if $names{lc $1};
+                report($path, $number, "a home path of a real user is in a public file: use a made up name such as alice, or a path that is relative." . $hint);
+                return;
+              }
+            }
+            my @entries = split /\0/, git(qw(diff --cached --raw -z --no-renames --no-abbrev --diff-filter=ACMRT), $base);
+            while (@entries) {
+              my ($meta, $path) = splice @entries, 0, 2;
+              next unless defined $path && $meta =~ /^:\d+ (\d+) \S+ \S+ ([A-Z])/;
+              my ($mode, $status) = ($1, $2);
+              next if listed($path);
+              my @parts = split m{/}, $path;
+              my $leaf = pop @parts;
+              my $named = 0;
+              if (grep { $_ eq q{node_modules} } @parts, $leaf) {
+                report($path, 0, "node_modules is tracked: run git rm -r --cached on it and add node_modules to .gitignore." . $hint);
+                $named = 1;
+              }
+              if ($leaf =~ /^\.coverage(\..*)?$/ || $leaf =~ /\.(profraw|profdata)$/ || grep { $_ eq q{coverage} } @parts) {
+                report($path, 0, "coverage data is tracked: run git rm --cached on it and add it to .gitignore." . $hint);
+                $named = 1;
+              }
+              if ($mode eq q{120000}) {
+                my $target = git(q{cat-file}, q{blob}, ":$path");
+                my $kind = outside($path, $target);
+                if ($kind) {
+                  my $where = $kind eq q{absolute} ? q{an absolute path} : q{a place outside the repository};
+                  report($path, 0, "a symbolic link points to $where (" . clean($target) . "): it works on one machine only. Run git rm --cached on it and add it to .gitignore, or make it relative and inside the repository." . $hint);
+                }
+                next;
+              }
+              next if $named || $mode eq q{160000};
+              my $text = git(q{cat-file}, q{blob}, ":$path");
+              next if substr($text, 0, 8000) =~ /\0/;
+              if ($status eq q{M}) {
+                my $number = 0;
+                my $started = 0;
+                for my $line (split /\n/, git(qw(diff --cached -U0 --no-color --no-ext-diff --no-textconv), $base, q{--}, $path)) {
+                  if ($line =~ /^\@\@ -\S+ \+(\d+)/) {
+                    $number = $1;
+                    $started = 1;
+                  } elsif ($started && $line =~ /^\+(.*)$/s) {
+                    scan($path, $number, $1);
+                    $number++;
+                  }
+                }
+              } else {
+                my $number = 0;
+                scan($path, ++$number, $_) for split /\n/, $text;
+              }
+            }
+            exit $failed;
+          ' "$base"
+        env:
+          PATHS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       - name: layout
         if: ${{ inputs.project }}
         run: |
